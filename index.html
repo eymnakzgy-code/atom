@@ -1,0 +1,607 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>3D Etkileşimli Periyodik Tablo</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Three.js -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+    
+    <style>
+        body {
+            background-color: #0f172a; /* Slate 900 */
+            color: white;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            overflow: hidden; /* Prevent body scroll when modal is open */
+        }
+
+        /* Scrollbar custom */
+        ::-webkit-scrollbar {
+            width: 8px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #1e293b; 
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #3b82f6; 
+            border-radius: 4px;
+        }
+
+        /* Periodic Table Grid */
+        .periodic-table {
+            display: grid;
+            grid-template-columns: repeat(18, 1fr);
+            gap: 4px;
+            padding: 20px;
+            max-width: 1600px;
+            margin: 0 auto;
+            overflow-x: auto;
+        }
+
+        .element-card {
+            aspect-ratio: 1;
+            background: #1e293b;
+            border: 1px solid #334155;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            cursor: pointer;
+            transition: all 0.2s ease;
+            position: relative;
+            min-width: 45px;
+        }
+
+        .element-card:hover {
+            transform: scale(1.1);
+            z-index: 10;
+            border-color: #60a5fa;
+            box-shadow: 0 0 15px rgba(59, 130, 246, 0.5);
+        }
+
+        .atomic-number {
+            font-size: 0.7rem;
+            position: absolute;
+            top: 2px;
+            left: 4px;
+            color: #94a3b8;
+        }
+
+        .symbol {
+            font-size: 1.2rem;
+            font-weight: bold;
+            background: -webkit-linear-gradient(#fff, #94a3b8);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+
+        .name {
+            font-size: 0.6rem;
+            color: #cbd5e1;
+            text-align: center;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+            width: 90%;
+        }
+
+        /* Color Categories */
+        .cat-alkali { background-color: #3f2e2e; border-color: #ef4444; }
+        .cat-alkaline { background-color: #3f362e; border-color: #f97316; }
+        .cat-transition { background-color: #3f3f2e; border-color: #eab308; }
+        .cat-basic { background-color: #2e3f2e; border-color: #22c55e; }
+        .cat-semimetal { background-color: #2e3f3f; border-color: #06b6d4; }
+        .cat-nonmetal { background-color: #2e363f; border-color: #3b82f6; }
+        .cat-halogen { background-color: #362e3f; border-color: #a855f7; }
+        .cat-noble { background-color: #3f2e3f; border-color: #ec4899; }
+        .cat-lanthanide { background-color: #2e2e2e; border-color: #94a3b8; }
+        .cat-actinide { background-color: #252525; border-color: #64748b; }
+
+        /* 3D Viewer Modal */
+        #viewer-modal {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0, 0, 0, 0.95);
+            z-index: 50;
+            display: none; /* Hidden by default */
+            flex-direction: column;
+        }
+
+        #canvas-container {
+            flex-grow: 1;
+            width: 100%;
+            position: relative;
+        }
+
+        .overlay-ui {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            pointer-events: none;
+        }
+        
+        .overlay-content {
+            pointer-events: auto;
+            background: rgba(15, 23, 42, 0.8);
+            backdrop-filter: blur(10px);
+            padding: 20px;
+            border-radius: 12px;
+            border: 1px solid #334155;
+            max-width: 300px;
+        }
+
+        .close-btn {
+            position: absolute;
+            top: 20px;
+            right: 20px;
+            background: #ef4444;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 8px;
+            cursor: pointer;
+            font-weight: bold;
+            z-index: 60;
+            transition: background 0.2s;
+        }
+        .close-btn:hover { background: #dc2626; }
+
+        .loader {
+            border: 4px solid #f3f3f3;
+            border-top: 4px solid #3498db;
+            border-radius: 50%;
+            width: 30px;
+            height: 30px;
+            animation: spin 1s linear infinite;
+            margin: 20px auto;
+        }
+
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+        
+        .empty-cell { pointer-events: none; }
+    </style>
+</head>
+<body>
+
+    <!-- Main Page Content -->
+    <div id="main-content" class="h-screen flex flex-col overflow-auto">
+        <header class="p-6 text-center border-b border-gray-800 bg-slate-900 sticky top-0 z-40 shadow-lg">
+            <h1 class="text-3xl md:text-4xl font-bold bg-clip-text text-transparent bg-gradient-to-r from-blue-400 to-purple-500">
+                118 Element: 3D Atom Simülatörü
+            </h1>
+            <p class="text-gray-400 mt-2 text-sm">Bir elemente tıklayarak 3D yapısını inceleyin. Zoom yaparak atomun içine girin.</p>
+        </header>
+
+        <div class="flex-grow p-4 flex justify-center items-start">
+            <div id="periodic-table" class="periodic-table">
+                <!-- Javascript will populate this -->
+            </div>
+        </div>
+    </div>
+
+    <!-- 3D Viewer Modal -->
+    <div id="viewer-modal">
+        <button class="close-btn" onclick="closeViewer()">Kapat ✕</button>
+        
+        <div id="canvas-container"></div>
+
+        <div class="overlay-ui">
+            <div class="overlay-content text-white">
+                <h2 id="modal-symbol" class="text-5xl font-bold text-blue-400 mb-2">H</h2>
+                <h3 id="modal-name" class="text-2xl font-semibold mb-4">Hidrojen</h3>
+                <div class="space-y-2 text-sm text-gray-300">
+                    <p>Atom Numarası: <span id="modal-number" class="text-white font-mono">1</span></p>
+                    <p>Kategori: <span id="modal-category" class="text-white">Ametal</span></p>
+                    <p>Kütle: <span id="modal-mass" class="text-white font-mono">1.008</span> u</p>
+                    <div class="border-t border-gray-600 my-2 pt-2">
+                        <p class="text-xs text-gray-400">Kontroller:</p>
+                        <ul class="list-disc list-inside text-xs">
+                            <li>Sol Tık + Sürükle: Döndür</li>
+                            <li>Tekerlek: Zoom (İçeri Gir)</li>
+                            <li>Sağ Tık: Kaydır</li>
+                        </ul>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // --- DATA: 118 Elements (Simplified for single file) ---
+        // Format: [AtomicNumber, Symbol, Name, Category, Mass, GridColumn, GridRow]
+        // Categories mapped to CSS classes loosely based on indices or strings below.
+        
+        const categories = {
+            "Alkali Metal": "cat-alkali",
+            "Toprak Alkali": "cat-alkaline",
+            "Geçiş Metali": "cat-transition",
+            "Metal": "cat-basic",
+            "Yarı Metal": "cat-semimetal",
+            "Ametal": "cat-nonmetal",
+            "Halojen": "cat-halogen",
+            "Soygaz": "cat-noble",
+            "Lantanit": "cat-lanthanide",
+            "Aktinit": "cat-actinide"
+        };
+
+        const elementsData = [
+            [1, "H", "Hidrojen", "Ametal", 1.008, 1, 1],
+            [2, "He", "Helyum", "Soygaz", 4.0026, 18, 1],
+            [3, "Li", "Lityum", "Alkali Metal", 6.94, 1, 2],
+            [4, "Be", "Berilyum", "Toprak Alkali", 9.0122, 2, 2],
+            [5, "B", "Bor", "Yarı Metal", 10.81, 13, 2],
+            [6, "C", "Karbon", "Ametal", 12.011, 14, 2],
+            [7, "N", "Azot", "Ametal", 14.007, 15, 2],
+            [8, "O", "Oksijen", "Ametal", 15.999, 16, 2],
+            [9, "F", "Flor", "Halojen", 18.998, 17, 2],
+            [10, "Ne", "Neon", "Soygaz", 20.180, 18, 2],
+            [11, "Na", "Sodyum", "Alkali Metal", 22.990, 1, 3],
+            [12, "Mg", "Magnezyum", "Toprak Alkali", 24.305, 2, 3],
+            [13, "Al", "Alüminyum", "Metal", 26.982, 13, 3],
+            [14, "Si", "Silisyum", "Yarı Metal", 28.085, 14, 3],
+            [15, "P", "Fosfor", "Ametal", 30.974, 15, 3],
+            [16, "S", "Kükürt", "Ametal", 32.06, 16, 3],
+            [17, "Cl", "Klor", "Halojen", 35.45, 17, 3],
+            [18, "Ar", "Argon", "Soygaz", 39.948, 18, 3],
+            [19, "K", "Potasyum", "Alkali Metal", 39.098, 1, 4],
+            [20, "Ca", "Kalsiyum", "Toprak Alkali", 40.078, 2, 4],
+            [21, "Sc", "Skandiyum", "Geçiş Metali", 44.956, 3, 4],
+            [22, "Ti", "Titanyum", "Geçiş Metali", 47.867, 4, 4],
+            [23, "V", "Vanadyum", "Geçiş Metali", 50.942, 5, 4],
+            [24, "Cr", "Krom", "Geçiş Metali", 51.996, 6, 4],
+            [25, "Mn", "Mangan", "Geçiş Metali", 54.938, 7, 4],
+            [26, "Fe", "Demir", "Geçiş Metali", 55.845, 8, 4],
+            [27, "Co", "Kobalt", "Geçiş Metali", 58.933, 9, 4],
+            [28, "Ni", "Nikel", "Geçiş Metali", 58.693, 10, 4],
+            [29, "Cu", "Bakır", "Geçiş Metali", 63.546, 11, 4],
+            [30, "Zn", "Çinko", "Geçiş Metali", 65.38, 12, 4],
+            [31, "Ga", "Galyum", "Metal", 69.723, 13, 4],
+            [32, "Ge", "Germanyum", "Yarı Metal", 72.63, 14, 4],
+            [33, "As", "Arsenik", "Yarı Metal", 74.922, 15, 4],
+            [34, "Se", "Selenyum", "Ametal", 78.96, 16, 4],
+            [35, "Br", "Brom", "Halojen", 79.904, 17, 4],
+            [36, "Kr", "Kripton", "Soygaz", 83.798, 18, 4],
+            [37, "Rb", "Rubidyum", "Alkali Metal", 85.468, 1, 5],
+            [38, "Sr", "Stronsiyum", "Toprak Alkali", 87.62, 2, 5],
+            [39, "Y", "İtriyum", "Geçiş Metali", 88.906, 3, 5],
+            [40, "Zr", "Zirkonyum", "Geçiş Metali", 91.224, 4, 5],
+            [41, "Nb", "Niyobyum", "Geçiş Metali", 92.906, 5, 5],
+            [42, "Mo", "Molibden", "Geçiş Metali", 95.95, 6, 5],
+            [43, "Tc", "Teknesyum", "Geçiş Metali", 98, 7, 5],
+            [44, "Ru", "Rutenyum", "Geçiş Metali", 101.07, 8, 5],
+            [45, "Rh", "Rodyum", "Geçiş Metali", 102.91, 9, 5],
+            [46, "Pd", "Paladyum", "Geçiş Metali", 106.42, 10, 5],
+            [47, "Ag", "Gümüş", "Geçiş Metali", 107.87, 11, 5],
+            [48, "Cd", "Kadmiyum", "Geçiş Metali", 112.41, 12, 5],
+            [49, "In", "İndiyum", "Metal", 114.82, 13, 5],
+            [50, "Sn", "Kalay", "Metal", 118.71, 14, 5],
+            [51, "Sb", "Antimon", "Yarı Metal", 121.76, 15, 5],
+            [52, "Te", "Tellür", "Yarı Metal", 127.60, 16, 5],
+            [53, "I", "İyot", "Halojen", 126.90, 17, 5],
+            [54, "Xe", "Ksenon", "Soygaz", 131.29, 18, 5],
+            [55, "Cs", "Sezyum", "Alkali Metal", 132.91, 1, 6],
+            [56, "Ba", "Baryum", "Toprak Alkali", 137.33, 2, 6],
+            // Lanthanides inserted here normally, handled via separate row
+            [57, "La", "Lantan", "Lantanit", 138.91, 4, 9], // Moved to bottom row visually
+            [58, "Ce", "Seryum", "Lantanit", 140.12, 5, 9],
+            [59, "Pr", "Praseodim", "Lantanit", 140.91, 6, 9],
+            [60, "Nd", "Neodimyum", "Lantanit", 144.24, 7, 9],
+            [61, "Pm", "Prometyum", "Lantanit", 145, 8, 9],
+            [62, "Sm", "Samaryum", "Lantanit", 150.36, 9, 9],
+            [63, "Eu", "Evropiyum", "Lantanit", 151.96, 10, 9],
+            [64, "Gd", "Gadolinyum", "Lantanit", 157.25, 11, 9],
+            [65, "Tb", "Terbiyum", "Lantanit", 158.93, 12, 9],
+            [66, "Dy", "Disprosyum", "Lantanit", 162.50, 13, 9],
+            [67, "Ho", "Holmiyum", "Lantanit", 164.93, 14, 9],
+            [68, "Er", "Erbiyum", "Lantanit", 167.26, 15, 9],
+            [69, "Tm", "Tulyum", "Lantanit", 168.93, 16, 9],
+            [70, "Yb", "İterbiyum", "Lantanit", 173.05, 17, 9],
+            [71, "Lu", "Lutesyum", "Lantanit", 174.97, 18, 9], // End Lanthanides
+            
+            [72, "Hf", "Hafniyum", "Geçiş Metali", 178.49, 4, 6],
+            [73, "Ta", "Tantal", "Geçiş Metali", 180.95, 5, 6],
+            [74, "W", "Volfram", "Geçiş Metali", 183.84, 6, 6],
+            [75, "Re", "Renyum", "Geçiş Metali", 186.21, 7, 6],
+            [76, "Os", "Osmiyum", "Geçiş Metali", 190.23, 8, 6],
+            [77, "Ir", "İridyum", "Geçiş Metali", 192.22, 9, 6],
+            [78, "Pt", "Platin", "Geçiş Metali", 195.08, 10, 6],
+            [79, "Au", "Altın", "Geçiş Metali", 196.97, 11, 6],
+            [80, "Hg", "Cıva", "Geçiş Metali", 200.59, 12, 6],
+            [81, "Tl", "Talyum", "Metal", 204.38, 13, 6],
+            [82, "Pb", "Kurşun", "Metal", 207.2, 14, 6],
+            [83, "Bi", "Bizmut", "Metal", 208.98, 15, 6],
+            [84, "Po", "Polonyum", "Yarı Metal", 209, 16, 6],
+            [85, "At", "Astatin", "Halojen", 210, 17, 6],
+            [86, "Rn", "Radon", "Soygaz", 222, 18, 6],
+
+            [87, "Fr", "Fransiyum", "Alkali Metal", 223, 1, 7],
+            [88, "Ra", "Radyum", "Toprak Alkali", 226, 2, 7],
+            // Actinides
+            [89, "Ac", "Aktinyum", "Aktinit", 227, 4, 10], 
+            [90, "Th", "Toryum", "Aktinit", 232.04, 5, 10],
+            [91, "Pa", "Protaktinyum", "Aktinit", 231.04, 6, 10],
+            [92, "U", "Uranyum", "Aktinit", 238.03, 7, 10],
+            [93, "Np", "Neptünyum", "Aktinit", 237, 8, 10],
+            [94, "Pu", "Plütonyum", "Aktinit", 244, 9, 10],
+            [95, "Am", "Amerikyum", "Aktinit", 243, 10, 10],
+            [96, "Cm", "Küriyum", "Aktinit", 247, 11, 10],
+            [97, "Bk", "Berkelyum", "Aktinit", 247, 12, 10],
+            [98, "Cf", "Kaliforniyum", "Aktinit", 251, 13, 10],
+            [99, "Es", "Aynştaynyum", "Aktinit", 252, 14, 10],
+            [100, "Fm", "Fermiyum", "Aktinit", 257, 15, 10],
+            [101, "Md", "Mendelevyum", "Aktinit", 258, 16, 10],
+            [102, "No", "Nobelyum", "Aktinit", 259, 17, 10],
+            [103, "Lr", "Lavrensiyum", "Aktinit", 262, 18, 10],
+
+            [104, "Rf", "Rutherfordiyum", "Geçiş Metali", 267, 4, 7],
+            [105, "Db", "Dubniyum", "Geçiş Metali", 268, 5, 7],
+            [106, "Sg", "Seaborgiyum", "Geçiş Metali", 271, 6, 7],
+            [107, "Bh", "Bohriyum", "Geçiş Metali", 272, 7, 7],
+            [108, "Hs", "Hassiyum", "Geçiş Metali", 270, 8, 7],
+            [109, "Mt", "Meitneryum", "Geçiş Metali", 276, 9, 7],
+            [110, "Ds", "Darmstadtiyum", "Geçiş Metali", 281, 10, 7],
+            [111, "Rg", "Röntgenyum", "Geçiş Metali", 280, 11, 7],
+            [112, "Cn", "Kopernikyum", "Geçiş Metali", 285, 12, 7],
+            [113, "Nh", "Nihonyum", "Metal", 284, 13, 7],
+            [114, "Fl", "Flerovyum", "Metal", 289, 14, 7],
+            [115, "Mc", "Moskovyum", "Metal", 288, 15, 7],
+            [116, "Lv", "Livermoryum", "Metal", 293, 16, 7],
+            [117, "Ts", "Tenesin", "Halojen", 294, 17, 7],
+            [118, "Og", "Oganesson", "Soygaz", 294, 18, 7]
+        ];
+
+        // --- DOM GENERATION ---
+        
+        const tableContainer = document.getElementById('periodic-table');
+
+        // Helper to place items in grid
+        // We have 18 columns and ~10 rows (including lanthanides/actinides)
+        
+        function initTable() {
+            // Create a map for easy lookup by coords
+            const gridMap = {};
+            elementsData.forEach(el => {
+                gridMap[`${el[5]}-${el[6]}`] = el;
+            });
+
+            // Standard periodic table is 18 cols x 7 rows + 2 rows for L/A
+            for (let row = 1; row <= 10; row++) {
+                if (row === 8) continue; // Gap row
+                
+                for (let col = 1; col <= 18; col++) {
+                    const elData = gridMap[`${col}-${row}`];
+                    
+                    const cell = document.createElement('div');
+                    
+                    if (elData) {
+                        cell.className = `element-card ${categories[elData[3]] || ''}`;
+                        cell.innerHTML = `
+                            <span class="atomic-number">${elData[0]}</span>
+                            <span class="symbol">${elData[1]}</span>
+                            <span class="name">${elData[2]}</span>
+                        `;
+                        cell.onclick = () => openViewer(elData);
+                    } else {
+                        // Empty cell logic
+                        cell.className = 'empty-cell';
+                        // Add placeholder for gap between H and He etc to keep grid shape
+                    }
+                    // Grid placement
+                    cell.style.gridColumn = col;
+                    cell.style.gridRow = row;
+                    
+                    if (cell.className !== 'empty-cell') {
+                        tableContainer.appendChild(cell);
+                    }
+                }
+            }
+        }
+
+        initTable();
+
+        // --- 3D VIEWER LOGIC (THREE.JS) ---
+
+        let scene, camera, renderer, controls, atomGroup;
+        let animationId;
+        const electrons = [];
+
+        function init3D() {
+            const container = document.getElementById('canvas-container');
+            
+            scene = new THREE.Scene();
+            // Starfield background
+            const starGeo = new THREE.BufferGeometry();
+            const starCount = 2000;
+            const starPos = new Float32Array(starCount * 3);
+            for(let i=0; i<starCount*3; i++) {
+                starPos[i] = (Math.random() - 0.5) * 600;
+            }
+            starGeo.setAttribute('position', new THREE.BufferAttribute(starPos, 3));
+            const starMat = new THREE.PointsMaterial({color: 0xaaaaaa, size: 0.5, transparent: true});
+            const stars = new THREE.Points(starGeo, starMat);
+            scene.add(stars);
+
+            camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 1000);
+            camera.position.z = 20;
+
+            renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(window.devicePixelRatio);
+            container.appendChild(renderer.domElement);
+
+            // Lighting
+            const ambientLight = new THREE.AmbientLight(0x404040, 2); // Soft white light
+            scene.add(ambientLight);
+            
+            const pointLight = new THREE.PointLight(0xffffff, 1.5, 100);
+            pointLight.position.set(10, 10, 10);
+            scene.add(pointLight);
+            const pointLight2 = new THREE.PointLight(0x4444ff, 1, 100);
+            pointLight2.position.set(-10, -10, -5);
+            scene.add(pointLight2);
+
+            controls = new THREE.OrbitControls(camera, renderer.domElement);
+            controls.enableDamping = true;
+            controls.dampingFactor = 0.05;
+            controls.minDistance = 0.5; // Allow getting VERY close (inside atom)
+            controls.maxDistance = 100;
+
+            window.addEventListener('resize', onWindowResize, false);
+            animate();
+        }
+
+        function createAtom(atomicNumber) {
+            if (atomGroup) scene.remove(atomGroup);
+            atomGroup = new THREE.Group();
+            electrons.length = 0; // Clear array
+
+            // 1. Nucleus (Protons + Neutrons)
+            // For visualization, we create a cluster of spheres
+            const nucleusGroup = new THREE.Group();
+            const nucleonCount = Math.max(atomicNumber * 2, 2); // Approximation for visuals
+            const nucleusRadius = Math.pow(atomicNumber, 1/3) * 0.4; // Scale size slightly with atomic number
+            
+            const protonMat = new THREE.MeshPhongMaterial({ color: 0xff0000, shininess: 100 });
+            const neutronMat = new THREE.MeshPhongMaterial({ color: 0x888888, shininess: 100 });
+            
+            // Optimization: Don't render too many spheres for huge atoms, just render a core
+            const visibleNucleons = Math.min(nucleonCount, 50); 
+            
+            for(let i=0; i<visibleNucleons; i++) {
+                const isProton = Math.random() > 0.5;
+                const sphere = new THREE.Mesh(new THREE.SphereGeometry(0.3, 8, 8), isProton ? protonMat : neutronMat);
+                // Jitter position to make a clump
+                sphere.position.set(
+                    (Math.random() - 0.5) * nucleusRadius,
+                    (Math.random() - 0.5) * nucleusRadius,
+                    (Math.random() - 0.5) * nucleusRadius
+                );
+                nucleusGroup.add(sphere);
+            }
+            
+            // Add a glow to the nucleus
+            const glowGeo = new THREE.SphereGeometry(nucleusRadius * 1.5, 16, 16);
+            const glowMat = new THREE.MeshBasicMaterial({ color: 0xff3333, transparent: true, opacity: 0.3 });
+            const nucleusGlow = new THREE.Mesh(glowGeo, glowMat);
+            nucleusGroup.add(nucleusGlow);
+
+            atomGroup.add(nucleusGroup);
+
+            // 2. Electron Shells (Bohr Model approximation)
+            // Capacity: 2, 8, 18, 32, 32, 18, 8 (Simplified shell filling for visuals)
+            const shells = [];
+            let remainingElectrons = atomicNumber;
+            const capacities = [2, 8, 18, 32, 50, 72, 98];
+            
+            for(let i=0; i<capacities.length; i++) {
+                if(remainingElectrons <= 0) break;
+                const count = Math.min(remainingElectrons, capacities[i]);
+                shells.push({ radius: (i + 1) * 2.5 + 1, count: count, speed: (0.5 / (i+1)) });
+                remainingElectrons -= count;
+            }
+
+            // Create shells visuals
+            const electronGeo = new THREE.SphereGeometry(0.15, 8, 8);
+            const electronMat = new THREE.MeshBasicMaterial({ color: 0x00ffff });
+            const trailMat = new THREE.LineBasicMaterial({ color: 0x444444, transparent: true, opacity: 0.3 });
+
+            shells.forEach((shell, index) => {
+                // Orbit path ring
+                const orbitCurve = new THREE.EllipseCurve(0, 0, shell.radius, shell.radius, 0, 2 * Math.PI, false, 0);
+                const points = orbitCurve.getPoints(64);
+                const orbitGeo = new THREE.BufferGeometry().setFromPoints(points);
+                const orbitLine = new THREE.Line(orbitGeo, trailMat);
+                orbitLine.rotation.x = Math.PI / 2; // Lie flat initially
+                // Random tilt for more natural look
+                orbitLine.rotation.x += (Math.random() - 0.5) * 0.5;
+                orbitLine.rotation.y += (Math.random() - 0.5) * 0.5;
+                
+                atomGroup.add(orbitLine);
+
+                // Electrons
+                const shellGroup = new THREE.Group();
+                // Match rotation of the ring
+                shellGroup.rotation.x = orbitLine.rotation.x;
+                shellGroup.rotation.y = orbitLine.rotation.y;
+
+                for(let e=0; e<shell.count; e++) {
+                    const angle = (e / shell.count) * Math.PI * 2;
+                    const electron = new THREE.Mesh(electronGeo, electronMat);
+                    // Store initial angle and radius for animation
+                    electron.userData = { angle: angle, radius: shell.radius, speed: shell.speed };
+                    electron.position.set(Math.cos(angle) * shell.radius, 0, Math.sin(angle) * shell.radius);
+                    shellGroup.add(electron);
+                    electrons.push(electron); // Add to global list if needed
+                }
+                atomGroup.add(shellGroup);
+                
+                // Keep track of group for rotation
+                shell.group = shellGroup; 
+            });
+
+            scene.add(atomGroup);
+        }
+
+        function animate() {
+            animationId = requestAnimationFrame(animate);
+            controls.update();
+
+            // Rotate electron groups
+            if(atomGroup) {
+                atomGroup.children.forEach(child => {
+                    if (child.type === 'Group' && child.children.length > 0 && child.children[0].geometry.type === 'SphereGeometry') {
+                        // This is an electron shell group
+                        // Find the speed stored in the first electron's userData
+                        const speed = child.children[0].userData.speed || 0.01;
+                        child.rotation.z += speed * 0.05; 
+                    }
+                });
+            }
+
+            renderer.render(scene, camera);
+        }
+
+        function onWindowResize() {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        }
+
+        // --- UI INTERACTION ---
+
+        function openViewer(elementData) {
+            const modal = document.getElementById('viewer-modal');
+            modal.style.display = 'flex';
+            
+            // Populate Info
+            document.getElementById('modal-number').innerText = elementData[0];
+            document.getElementById('modal-symbol').innerText = elementData[1];
+            document.getElementById('modal-name').innerText = elementData[2];
+            document.getElementById('modal-category').innerText = elementData[3];
+            document.getElementById('modal-mass').innerText = elementData[4];
+
+            // Init 3D if not ready
+            if (!renderer) init3D();
+
+            // Create Atom
+            createAtom(elementData[0]);
+
+            // Reset Camera distance comfortably
+            // Determine distance based on atom size (atomic number)
+            const targetDist = Math.max(10, elementData[0] * 0.5);
+            camera.position.set(targetDist, targetDist/2, targetDist);
+            controls.target.set(0,0,0);
+        }
+
+        function closeViewer() {
+            document.getElementById('viewer-modal').style.display = 'none';
+        }
+    </script>
+</body>
+</html>
